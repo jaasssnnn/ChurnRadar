@@ -96,9 +96,9 @@ The same `weeklyActivity` array powers the sparklines rendered in the dashboard 
 
 **The problem:** The Stripe Connect OAuth flow requires storing an access token between the `/auth` redirect and the `/callback` exchange. A simple in-memory Map works locally (single process). On Vercel, each serverless function invocation may run in a separate container, so the token stored in `/auth` is invisible to the process handling `/callback`.
 
-**Current state:** The in-memory store works for local development and single-instance deploys. It's documented as a known limitation.
+**The fix (since shipped):** `tokenStore.js` now checks for `KV_REST_API_URL` at runtime. When present (Vercel injects it once a KV store is attached to the project), tokens go to **Vercel KV** (Redis) keyed `session:{id}` with a 30-day expiry — visible to every serverless instance. When absent (local dev), it falls back to the original in-memory Map, where losing tokens on restart is a non-issue.
 
-**The right fix:** Replace the Map with Vercel KV (Redis-backed, edge-available) or short-lived encrypted cookies. Not implemented because the Connect OAuth path isn't the primary demo flow — direct sync is. This is a pre-production TODO, not a shipped bug.
+**Why the dual path:** Local development shouldn't require provisioning cloud infrastructure to test an OAuth flow. The runtime check gives production correctness and zero-setup local dev from the same module.
 
 ---
 
@@ -150,3 +150,53 @@ The question was which algorithm to add without making the system a black box. A
 **The fix:** Weighted formula: `Σ (mrr × score / 100)`. A Critical account at score 90 contributes $9,000. A High account at score 55 contributes $5,500. The KPI card subtitle was changed to "expected loss" to communicate what the number represents.
 
 This same formula is used in the Insights page stat card and the MRR at Risk by Plan bar chart, so the numbers are consistent everywhere in the product.
+
+---
+
+## 12. Supabase Free-Tier Auto-Pause → Site-Wide 504s
+
+**The problem:** The Supabase free tier pauses projects after 7 days without database activity. When it paused, the app didn't degrade gracefully — it went down entirely. Every request to a protected route hung, because the auth middleware `await`s `supabase.auth.getUser()` on **every** navigation, and a paused Supabase project doesn't refuse connections, it just doesn't answer. Vercel's gateway gave up after 10+ seconds and returned 504 for the whole site. The failure looked like a Vercel or Next.js outage; the actual cause was a database that had quietly gone to sleep days earlier.
+
+**Two-layer fix:**
+
+1. **Fail fast** — the middleware now races the Supabase call against a 1.5-second timeout (`Promise.race`). On timeout, protected routes redirect to `/login` instead of hanging. The site stays up even if the database is asleep.
+2. **Never sleep** — a Vercel Cron job hits `/api/keepalive` daily. The route runs a one-row query against `account_states` through the anon client. Two subtleties: the activity must be a real **database query** (page visits to the Vercel app don't count — Supabase's idle timer only watches its own API), and RLS means the anon query returns zero rows — which is fine, because the query *executing* is what resets the timer, not the rows it returns.
+
+**What was learned:** Free-tier infrastructure has failure modes that only appear after days of inactivity — exactly when a portfolio project is most likely to be visited cold (a recruiter clicking a resume link). Designing for the "nobody touched this for a week" case is part of shipping a demo that's actually always demoable.
+
+---
+
+## 13. Glassmorphism Inverts When the Background Flips
+
+**The problem:** The landing page redesign replaced the app's dark WebGL background with a light photographic sky-and-grass hero image, and the same background was applied to the Upload page for visual continuity from login → upload. But the Upload card was styled as dark glassmorphism — `bg-white/5 backdrop-blur-sm` with white text. That recipe only reads as a "dark glass card" because 5% white over a **black** page is still nearly black. Over a light blue sky, 5% white is effectively transparent: white text on sky. The card was unreadable.
+
+**The fix:** The card backdrop changed from translucent-relative (`bg-white/5`) to solid-dark-with-blur (`bg-[#111117]/90 backdrop-blur-xl`). Visually identical to how the card always looked — because on black, that's what `white/5` happened to compute to — but now the darkness is *owned by the card* instead of borrowed from the page behind it. Nothing inside the card changed.
+
+**What was learned:** Translucent design tokens encode an assumption about what's behind them. A component that looks "dark" via low-alpha white is really "5% lighter than its parent" — a relative statement, not a color. Reusable components should own their contrast.
+
+---
+
+## 14. Making the Hero Fit One Phone Screen — No Scrolling
+
+**The problem:** The landing page design stacks a navbar, a two-line headline, a sign-in button, a tagline, and a dashboard mockup rising from the bottom edge. On desktop that composes into one elegant viewport. On a phone, the same stack was ~1.5 screens tall, and the requirement was explicit: no scrolling on mobile.
+
+**The fixes, in order of impact:**
+- **Hide the dashboard mockup below the `sm` breakpoint.** It's the single tallest element and its detail is illegible at 390px wide anyway — hiding it loses nothing a phone user could actually read.
+- **`min-h-[100svh]`, not `100vh`.** Mobile browsers' `100vh` includes the space behind the collapsing URL bar, so a "100vh" hero overflows by the URL bar's height and scrolls. `svh` (small viewport height) measures the viewport with browser chrome visible — the guaranteed-visible area.
+- **Flex spacers (`flex-1 min-h-*`) between sections** instead of fixed margins, so remaining vertical space distributes proportionally on any screen height rather than overflowing on short ones.
+
+**What was learned:** "Fits in the viewport" is a different constraint on mobile than desktop — not just less width, but a viewport whose height *changes while scrolling*. `svh` exists precisely for this.
+
+---
+
+## 15. Phantom Horizontal Overflow — Debugging the Test Tool, Not the App
+
+**The problem:** During headless-Chrome verification of the landing page, the 390px mobile screenshot showed the layout badly broken: headline clipped at the right edge, navbar CTA half-visible, everything shifted right. It looked exactly like a CSS overflow bug — an element forcing the page wider than the viewport.
+
+**The debugging trap:** Every "fix" hypothesis (headline not wrapping, input intrinsic width, description `max-w` too wide) inspected fine in the code. The clue was in the geometry: content wasn't overflowing symmetrically as centered-overflow would; the entire page was rendered at a wider width and *cropped* at 390px.
+
+**Root cause:** Chrome's new headless mode enforces a minimum window width (~500px). Asked for `--window-size=390,844`, it renders the page at 500px CSS width and crops the screenshot to 390 — manufacturing a fake overflow bug in the screenshot of a perfectly responsive page.
+
+**The fix (for verification):** Render the page inside a `<iframe style="width:390px">` on a wrapper HTML page and screenshot the wrapper at 500px. The iframe becomes the true 390px viewport, media queries and all. The screenshot then showed the layout was correct all along.
+
+**What was learned:** When a bug is only visible through a tool, the tool is a suspect. Verifying the measurement instrument (does the screenshot's geometry actually match a 390px render?) before changing application code saved a round of "fixing" responsive CSS that was never broken.
