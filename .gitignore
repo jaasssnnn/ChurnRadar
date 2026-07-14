@@ -2,6 +2,7 @@
 .env.local
 # Local docs — keep out of GitHub (README.md stays tracked)
 APP_DOCUMENTATION.md
+CASE_STUDY.md
 CHALLENGES.md
 SEED_SCRIPT_SPEC.md
 for-later/
