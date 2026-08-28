@@ -1,6 +1,6 @@
 'use client';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, FlaskConical } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import AccountHeader from '../components/account/AccountHeader';
 import RiskBreakdown from '../components/account/RiskBreakdown';
@@ -162,6 +162,33 @@ export default function AccountDetailPage() {
         </div>
 
         <InterventionPanel account={account} scoreResult={scoreResult} />
+
+        {/* Experiment designer entry point */}
+        <div className="bg-[#1c1c1e] border border-white/[0.08] rounded-2xl px-7 py-5 flex items-center justify-between">
+          <div>
+            <p className="text-sm font-bold text-white/60">Want to validate an intervention?</p>
+            <p className="text-xs text-white/30 font-medium mt-0.5">Design a structured AB test around this account's risk signals.</p>
+          </div>
+          <button
+            onClick={() => {
+              const feature   = `Re-engagement intervention for ${account.account_name}`;
+              const problem   = `${account.account_name} has a churn risk score of ${account.score}/100 (${account.label}). Key signals: ${(account.factors || []).map(f => f.label).join(', ')}.`;
+              const params = new URLSearchParams({
+                feature,
+                problem,
+                metric:      'Day-30 retention',
+                accountId:   account.customer_id,
+                accountName: account.account_name,
+              });
+              router.push(`/ab-test?${params.toString()}`);
+            }}
+            className="flex items-center gap-2 px-5 py-2.5 text-xs font-bold text-white/60 border border-white/10 rounded-full hover:bg-white/5 hover:text-white/80 hover:border-white/20 transition-all flex-shrink-0"
+          >
+            <FlaskConical size={13} />
+            Design an experiment
+            <ArrowLeft size={12} className="rotate-180" />
+          </button>
+        </div>
       </div>
     </div>
   );

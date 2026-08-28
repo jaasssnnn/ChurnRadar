@@ -246,6 +246,94 @@ Respond ONLY with this JSON (no markdown):
   }
 }
 
+const MOCK_EXPERIMENT_PLAN = {
+  hypothesis: 'We believe that implementing personalized onboarding emails based on the user\'s stated role will cause Day-30 retention to increase by 5 percentage points for new Starter-plan signups because personalization reduces time-to-value by surfacing relevant features earlier. We will know this is true when we see 95% confidence in our results after approximately 21 days.',
+  variantDescriptions: [
+    'Control (A): Current generic onboarding email sequence sent to all new users regardless of role or use case.',
+    'Treatment (B): Personalized onboarding emails tailored to the user\'s job title and primary use case, selected during signup.',
+  ],
+  metricDefinition: 'Day-30 retention: percentage of new signups who complete at least one session between Day 25 and Day 35 after their signup date, as recorded by your analytics platform.',
+  guardrailMetrics: [
+    'Email unsubscribe rate: must not increase by more than 2 percentage points — personalization should improve relevance, not feel intrusive.',
+    'Support ticket volume: must not increase — a confusing personalization experience would generate questions, not reduce them.',
+  ],
+  durationNote: 'You need at least 1,847 users per variant. At 200 daily new signups split 50/50, that\'s roughly 18 days of runtime. Plan for at least 3 weeks to account for day-of-week variation in signup and activation behavior.',
+  decisionFramework: {
+    ship:        'Treatment wins (p < 0.05), primary metric up ≥5pp, both guardrails clean → ship to 100% of new signups.',
+    dontShip:    'No significant difference or control wins → revert to control; revisit the personalization hypothesis with a narrower audience.',
+    investigate: 'Treatment wins the primary metric but unsubscribe rate or ticket volume rises → audit the email content before rolling out to avoid trading retention for churn.',
+    rerun:       'Inconclusive at 3 weeks → extend by 1 additional week, or redesign the test with a larger MDE if volume is the constraint.',
+  },
+  implementationChecklist: [
+    'Define and instrument the Day-30 active session event in your analytics platform.',
+    'Build the personalization logic: map user role (selected at signup) to the corresponding email template.',
+    'Configure a 50/50 variant split in your email service provider or feature flag tool.',
+    'Confirm sticky randomization: the same user must always receive the same variant across sessions.',
+    'Record the experiment start date and planned end date in your shared tracking doc.',
+    'Assign an owner and schedule a mid-run check-in at Day 10 to catch any tracking issues early.',
+  ],
+  invalidationRisks: 'A major product launch or pricing change mid-run would shift baseline retention independently of the email treatment, making it impossible to isolate the effect.',
+  inconclusivePlaybook: 'If inconclusive after 3 weeks, narrow the audience to new Starter-plan signups only (higher homogeneity, cleaner baseline) and rerun with a 3pp MDE to increase statistical power.',
+};
+
+export async function getExperimentPlan({ feature, problem, metric, baseline, mde, significance, numVariants, dailySubjects, requiredN, estimatedDays }) {
+  if (USE_MOCK) {
+    await new Promise(r => setTimeout(r, 1800));
+    return MOCK_EXPERIMENT_PLAN;
+  }
+
+  const durationLine = estimatedDays
+    ? `Estimated duration based on ${dailySubjects} daily subjects: ~${estimatedDays} days`
+    : 'Daily subjects not provided — user will calculate duration manually';
+
+  const prompt = `You are a senior product manager and experimentation specialist.
+A PM is designing an AB test. Generate a complete, specific experiment plan.
+
+Feature being tested: ${feature}
+Problem to solve: ${problem}
+Primary metric: ${metric}
+Current baseline: ${baseline}%
+Minimum detectable effect: ${mde} percentage points (${baseline}% → ${parseFloat(baseline) + parseFloat(mde)}%)
+Significance threshold: ${significance}%
+Number of variants: ${numVariants} (including control)
+Pre-computed required sample per variant: ${requiredN?.toLocaleString() ?? 'unknown'} users
+${durationLine}
+
+Respond ONLY with a JSON object (no markdown, no preamble):
+{
+  "hypothesis": "Full hypothesis: 'We believe that [change] will cause [metric] to [increase/decrease] by [MDE] for [segment] because [rationale]. We will know this is true when we see [significance]% confidence after [duration].'",
+  "variantDescriptions": ["Control (A): description of current experience", "Treatment (B): description of the change${numVariants > 2 ? '", "Treatment (C): ...' : ''}"],
+  "metricDefinition": "Precise operational definition of how the primary metric is measured",
+  "guardrailMetrics": [
+    "Guardrail metric 1 name: why it matters and what threshold triggers a pause",
+    "Guardrail metric 2 name: why it matters and what threshold triggers a pause"
+  ],
+  "durationNote": "Plain-English interpretation: how many users needed, how long that takes, minimum runtime recommendation",
+  "decisionFramework": {
+    "ship": "Specific condition for shipping the treatment",
+    "dontShip": "Specific condition for keeping the control",
+    "investigate": "Condition where primary wins but a guardrail is violated",
+    "rerun": "Condition for extending or redesigning the test"
+  },
+  "implementationChecklist": [
+    "Specific action item 1",
+    "Specific action item 2",
+    "Specific action item 3",
+    "Specific action item 4",
+    "Specific action item 5"
+  ],
+  "invalidationRisks": "One sentence: what external event or execution failure would make this test invalid",
+  "inconclusivePlaybook": "One sentence: what the team should do if the test is inconclusive at the end of the planned duration"
+}`;
+
+  const text = await callGroq(prompt);
+  try {
+    return JSON.parse(text.replace(/```json|```/g, '').trim());
+  } catch {
+    return MOCK_EXPERIMENT_PLAN;
+  }
+}
+
 export async function getInsightsSummary(accountsWithScores) {
   if (USE_MOCK) {
     await new Promise(r => setTimeout(r, 1500));

@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Upload, BarChart2, TrendingUp, Activity, LogOut, RefreshCw, Rocket, DollarSign } from 'lucide-react';
+import { Upload, BarChart2, TrendingUp, Activity, LogOut, RefreshCw, Rocket, DollarSign, FlaskConical } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { createClient } from '../../lib/supabase/client';
@@ -32,9 +32,10 @@ export default function Sidebar() {
     { to: '/dashboard',  icon: BarChart2,   label: 'Dashboard' },
     { to: '/insights',   icon: TrendingUp,  label: 'Insights' },
     { to: '/changes',    icon: Activity,    label: 'Changes', badge: escalatedCount },
-    { to: '/retention',  icon: RefreshCw,   label: 'Retention' },
-    { to: '/activation', icon: Rocket,      label: 'Activation' },
-    { to: '/cost',       icon: DollarSign,  label: 'Cost' },
+    { to: '/retention',  icon: RefreshCw,     label: 'Retention' },
+    { to: '/activation', icon: Rocket,        label: 'Activation' },
+    { to: '/cost',       icon: DollarSign,    label: 'Cost' },
+    { to: '/ab-test',    icon: FlaskConical,  label: 'Experiments' },
   ];
 
   const initials = user?.user_metadata?.full_name
